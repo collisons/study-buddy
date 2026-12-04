@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vocab List 1A</title>
+<!-- Engine styles (shared across all tools) -->
+<link rel="stylesheet" href="../../assets/study.css">
+</head>
+<body>
+  <main class="page" id="app"></main>
+
+  <!-- Engine (shared across all tools) -->
+  <script src="../../assets/study-engine.js"></script>
+
+  <script>
+    StudyEngine.mount({
+      title: "Vocab List 1A",
+      subtitle: "Activities · Opinions & Phrases · Test on Dec 12",
+      eyebrow: "Spanish · Realidades 1A",
+      accent: "#c9573c",
+      storageKey: "spanish-1a-vocab",
+      modes: ["flash", "match", "build", "write"],
+      strictMatch: true,
+
+      sections: [
+        {
+          id: "activities",
+          name: "Activities",
+          cards: [
+            { q: "To dance", a: "bailar" },
+            { q: "To sing", a: "cantar" },
+            { q: "To run", a: "correr" },
+            { q: "To draw", a: "dibujar" },
+            { q: "To write stories", a: "escribir cuentos" },
+            { q: "To listen to music", a: "escuchar música" },
+            { q: "To ski", a: "esquiar", orig: "esquair", changed: true },
+            { q: "To talk on the phone", a: "hablar por teléfono" },
+            { q: "To go to school", a: "ir a la escuela" },
+            { q: "To play video games", a: "jugar videojuegos" },
+            { q: "To read magazines", a: "leer revistas" },
+            { q: "To ride a bicycle", a: "montar en bicicleta" },
+            { q: "To skateboard", a: "montar en monopatín" },
+            { q: "To swim", a: "nadar" },
+            { q: "To spend time with friends", a: "pasar tiempo con amigos" },
+            { q: "To skate", a: "patinar" },
+            { q: "To play sports", a: "practicar deportes" },
+            { q: "To play the guitar", a: "tocar la guitarra" },
+            { q: "To work", a: "trabajar" },
+            { q: "To use the computer", a: "usar la computadora" },
+            { q: "To watch TV", a: "ver la tele" }
+          ]
+        },
+        {
+          id: "phrases",
+          name: "Opinions & Phrases",
+          cards: [
+            { q: "I like to…", a: "me gusta" },
+            { q: "I like to… better", a: "me gusta más" },
+            { q: "I prefer to…", a: "prefiero", orig: "más", changed: true },
+            { q: "I like to… a lot", a: "me gusta mucho" },
+            { q: "I do too", a: "a mí también" },
+            { q: "I don't like to…", a: "no me gusta" },
+            { q: "I don't like to… at all", a: "no me gusta nada" },
+            { q: "I don't (like to) either", a: "a mí tampoco" },
+            { q: "What do you like to do?", a: "qué te gusta hacer" },
+            { q: "What do you like better?", a: "qué te gusta más" },
+            { q: "What do you prefer?", a: "qué prefieres", orig: "Que te gusta mas", changed: true },
+            { q: "Do you like to…?", a: "te gusta" },
+            { q: "And you?", a: "y a ti" },
+            { q: "neither… nor", a: "ni ni" },
+            { q: "or", a: "o" },
+            { q: "well…", a: "pues" },
+            { q: "yes", a: "sí" },
+            { q: "also / too", a: "también" },
+            { q: "and", a: "y" }
+          ]
+        }
+      ]
+    });
+  </script>
+</body>
+</html>

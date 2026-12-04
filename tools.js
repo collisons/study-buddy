@@ -40,11 +40,18 @@ window.STUDY_SITE = {
       accent: "#c9573c",
       tools: [
         {
+          title: "Vocab List 1A",
+          topic: "Activities & Opinions",
+          file: "tools/spanish/chapter-1a-vocab.html",
+          date: "2026-12-04",
+          note: "Flashcards → Match → Some help → From scratch. Activity verbs (bailar, nadar…) and opinion phrases (me gusta, prefiero, a mí también…)."
+        },
+        {
           title: "Unit 1 Quiz Review",
           topic: "Vocab, Numbers, Months & Weather",
           file: "tools/spanish/unit1-quiz.html",
           date: "2026-09-25",
-          note: "Match \u2192 Some help \u2192 From scratch, with word-by-word mastery tracking. Covers greetings, classroom objects, calendar phrases, body parts, numbers 1\u2013100, telling time, months, seasons, and weather."
+          note: "Match → Some help → From scratch, with word-by-word mastery tracking. Covers greetings, classroom objects, calendar phrases, body parts, numbers 1–100, telling time, months, seasons, and weather."
         }
       ]
     },
