@@ -56,6 +56,21 @@ window.STUDY_SITE = {
       ]
     },
     {
+      id: "science",
+      name: "Science",
+      blurb: "Chemistry practice.",
+      accent: "#5aa9a0",
+      tools: [
+        {
+          title: "Balancing Equations",
+          topic: "Chemistry",
+          file: "tools/science/balancing-equations.html",
+          date: "2026-12-08",
+          note: "Put a number in front of each compound. 10 brand-new problems every round, in Medium and Hard, with an optional live atom count."
+        }
+      ]
+    },
+    {
       id: "history",
       name: "History",
       blurb: "Empires, trade, and culture.",

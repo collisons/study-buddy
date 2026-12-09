@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Balancing Equations</title>
+<!-- Engine styles (shared across all tools) -->
+<link rel="stylesheet" href="../../assets/study.css">
+</head>
+<body>
+  <main class="page" id="app"></main>
+
+  <!-- Engine (shared across all tools) -->
+  <script src="../../assets/study-engine.js"></script>
+  <!-- Problem generator (needs the engine's formula parser, so load it after) -->
+  <script src="../../assets/equation-generator.js"></script>
+
+  <script>
+    // Every round (Start, or "Go again") builds 10 brand-new problems.
+    // Medium = like the circled worksheet examples; Hard = the rest
+    // (polyatomic ions, parentheses, double replacement, big combustions).
+    StudyEngine.mount({
+      title: "Balancing Equations",
+      subtitle: "10 new problems every round · Medium & Hard",
+      eyebrow: "Science · Chemistry",
+      accent: "#5aa9a0",
+      storageKey: "science-balancing-generated",
+      modes: ["medium", "hard"],
+      focusedPractice: false,
+      roundSize: 10,
+      generate: function(modeId, n){ return EquationGenerator.make(modeId, n); },
+
+      // Cards are filled in by generate() at the start of each round.
+      sections: [ { id: "equations", name: "Equations", cards: [] } ]
+    });
+  </script>
+</body>
+</html>

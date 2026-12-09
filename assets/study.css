@@ -127,6 +127,25 @@ h1{ font-family:var(--font-display); font-weight:700; font-size:26px; margin:0 0
   .conj-pron{ font-size:13px; }
   .conj-key-row{ grid-template-columns:84px 1fr; }
 }
+/* Balance-the-equation mode: a number box in front of each compound */
+.bal-eq{ display:flex; flex-wrap:wrap; align-items:flex-end; gap:10px 8px; margin:8px 0 6px; font-size:19px; }
+.bal-term{ display:inline-flex; align-items:baseline; gap:6px; }
+.bal-input{ width:52px; text-align:center; font-family:var(--font-body); font-size:18px; padding:8px 4px; min-height:44px; border-radius:8px; border:1px solid var(--rule); background:var(--panel-2); color:var(--ink); -moz-appearance:textfield; }
+.bal-input:focus{ outline:none; border-color:var(--accent); }
+.bal-input.conj-ok{ border-color:var(--good); background:rgba(76,154,106,0.16); }
+.bal-input.conj-bad{ border-color:var(--bad); background:rgba(193,68,59,0.16); }
+.bal-formula{ white-space:nowrap; }
+.bal-op{ color:var(--ink-dim); padding:0 2px 8px; }
+.bal-msg{ min-height:20px; margin:6px 0 0; font-size:13.5px; color:var(--bad); }
+.bal-atoms{ display:grid; grid-template-columns:auto 1fr 1fr; gap:2px 18px; margin-top:10px; font-size:14px; max-width:260px; }
+.bal-atoms .bal-h{ font-family:var(--font-mono); font-size:10.5px; letter-spacing:0.08em; text-transform:uppercase; color:var(--ink-dim); }
+.bal-atoms .bal-el{ color:var(--good); }
+.bal-atoms .bal-ok{ color:var(--good); font-weight:600; }
+#atomPanel{ margin:2px 0 10px; }
+@media (max-width:480px){
+  .bal-eq{ font-size:17px; }
+  .bal-input{ width:46px; }
+}
 .model-answer{ margin-top:14px; border:1px solid var(--good); background:#20402f; border-radius:8px; padding:14px; }
 .model-answer .ma-tag{ font-family:var(--font-mono); font-size:10.5px; letter-spacing:0.1em; text-transform:uppercase; color:var(--good); margin:0 0 6px; }
 .model-answer p{ margin:0; font-size:15px; line-height:1.55; }

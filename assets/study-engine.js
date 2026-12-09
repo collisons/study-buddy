@@ -18,7 +18,53 @@ window.StudyEngine = (function(){
   function shuffleArr(arr){ var a=arr.slice(); for(var i=a.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=a[i];a[i]=a[j];a[j]=t; } return a; }
   function hasStore(){ try{ return typeof window!=="undefined" && !!window.localStorage; }catch(e){ return false; } }
 
-  var MODE_LABELS = { flash:"Flashcards", write:"From scratch", mc:"Multiple choice", match:"Match", conj:"Random Pronoun", conjtable:"All Pronouns", build:"Some help" };
+  var MODE_LABELS = { flash:"Flashcards", write:"From scratch", mc:"Multiple choice", match:"Match", conj:"Random Pronoun", conjtable:"All Pronouns", build:"Some help", balance:"Balance it", medium:"Medium", hard:"Hard" };
+  // Modes scored as "x / n correct" (the rest read "x of n known").
+  function isScored(m){ return m==="mc"||m==="match"||m==="balance"||m==="medium"||m==="hard"; }
+  function isBalanceMode(m){ return m==="balance"||m==="medium"||m==="hard"; }
+
+  // ---- Chemical formulas (balance mode) ----
+  // Parses e.g. "Pb(OH)₂" or "Al₂(SO₄)₃" into { Pb:1, O:2, H:2 }. Accepts unicode
+  // subscripts or plain digits.
+  function parseFormula(f){
+    var s=String(f).replace(/[₀-₉]/g,function(ch){ return String(ch.charCodeAt(0)-0x2080); });
+    var i=0;
+    function num(){ var st=i; while(i<s.length && /[0-9]/.test(s.charAt(i))) i++; return i>st ? parseInt(s.slice(st,i),10) : 1; }
+    function group(){
+      var out={};
+      while(i<s.length && s.charAt(i)!==")"){
+        if(s.charAt(i)==="("){ i++; var inner=group(); i++; var n=num(); for(var k in inner) out[k]=(out[k]||0)+inner[k]*n; }
+        else {
+          var m=/^[A-Z][a-z]?/.exec(s.slice(i));
+          if(!m){ i++; continue; }
+          i+=m[0].length; var c=num(); out[m[0]]=(out[m[0]]||0)+c;
+        }
+      }
+      return out;
+    }
+    return group();
+  }
+  // Atom totals for one side of an equation, given each compound's coefficient.
+  function sideCounts(formulas, coefs){
+    var tot={};
+    formulas.forEach(function(f,i){ var p=parseFormula(f); for(var k in p) tot[k]=(tot[k]||0)+p[k]*coefs[i]; });
+    return tot;
+  }
+  function gcd(a,b){ return b===0 ? a : gcd(b, a%b); }
+  // Cards written as { left:[...], right:[...], coef:[...] } get their q (the
+  // equation, no coefficients) and a (with coefficients) filled in here.
+  function normalizeEqCards(groups){
+    (groups||[]).forEach(function(g){
+      (g.cards||[]).forEach(function(c){
+        if(!c.left || !c.right || !c.coef) return;
+        var nL=c.left.length;
+        c.q = c.left.join(" + ")+" → "+c.right.join(" + ");
+        var withCoef=function(f,i){ return c.coef[i]+" "+f; };
+        c.a = c.left.map(function(f,i){ return withCoef(f,i); }).join(" + ")+" → "+
+              c.right.map(function(f,i){ return withCoef(f,nL+i); }).join(" + ");
+      });
+    });
+  }
   var DEFAULT_PRONOUNS = ["yo","tú","él/ella","nosotros","vosotros","ellos/ellas"];
 
   function mount(cfg){
@@ -33,6 +79,18 @@ window.StudyEngine = (function(){
     var strictMatch = !!cfg.strictMatch;
     // pronouns for conjugation mode (index-aligned with each card's `forms` array).
     var PRONOUNS = (cfg.pronouns && cfg.pronouns.length) ? cfg.pronouns.slice() : DEFAULT_PRONOUNS;
+
+    // Focused Practice (copy-5x + mini quiz) is for vocab-style tools. Tools
+    // where it makes no sense (e.g. balancing equations) set focusedPractice:false.
+    var FOCUSED = cfg.focusedPractice !== false;
+    // generate(modeId, n) -> n fresh cards, called at the start of every round.
+    // Generated problems never repeat, so per-problem mastery isn't tracked.
+    var GENERATE = (typeof cfg.generate === "function");
+    var ROUND_SIZE = cfg.roundSize || 10;
+    var runMode = null; // the mode the current generated round was built for
+    if(GENERATE) FOCUSED = false;
+    normalizeEqCards(cfg.sections);
+    if(hasTracks) cfg.tracks.forEach(function(t){ normalizeEqCards(t.groups); });
 
     // ---- Navigation model ----
     // Two-level (default): sections + modes.
@@ -235,8 +293,8 @@ window.StudyEngine = (function(){
         var score=reviewed-uniq(missed).length;
         var entry={
           t:Date.now(), section:scopeId(),
-          sectionLabel:(USE_TRACKS?(trackLabel(trackId)+" \u00b7 "+sectionLabel(groupId)):sectionLabel(sectionId)),
-          mode:mode, total:total, score:score,
+          sectionLabel:(USE_TRACKS?(trackLabel(trackId)+" · "+sectionLabel(groupId)):sectionLabel(sectionId)),
+          mode:((GENERATE && runMode) ? runMode : mode), total:total, score:score,
           missed:uniq(missed).map(function(i){ return cards()[i].q; }),
           partial:true, attempted:reviewed
         };
@@ -271,6 +329,7 @@ window.StudyEngine = (function(){
     function scopeForCard(card){ return USE_TRACKS ? (trackId+":"+groupId) : (Q_TO_SECTION[card.q] || sectionId); }
     // Fire-and-forget: never block the UI on a storage round-trip for a single attempt.
     function recordAttempt(card, modeId, isCorrect){
+      if(GENERATE) return;
       var scope=scopeForCard(card), q=card.q;
       loadWordStats().then(function(stats){
         var k=statKey(scope,q,modeId);
@@ -287,13 +346,21 @@ window.StudyEngine = (function(){
     // beginRound = collapse controls and show the first card (fired by the Start button).
     async function startRun(){
       saveInProgressRoundSync();
+      if(GENERATE){
+        var fresh = cfg.generate(mode, ROUND_SIZE) || [];
+        normalizeEqCards([{ cards: fresh }]);
+        var holder = choice().cards;
+        holder.length = 0;
+        fresh.forEach(function(c){ holder.push(c); });
+        runMode = mode;
+      }
       renderChips();
       expand(); elControlsToggle.style.display="";
       order=shuffle(cards().length); pos=0; reviewed=0; missed=[]; missedForms={}; answered=false;
       elStatProgress.textContent=""; elProgressFill.style.width="0%";
       elStatBest.textContent="";
       var best=await loadBest();
-      if(best!==null) elStatBest.textContent = ((mode==="mc"||mode==="match")?"Best: "+best+" / "+cards().length : "Best: "+best+" of "+cards().length+" known");
+      if(best!==null) elStatBest.textContent = (isScored(mode)?"Best: "+best+" / "+cards().length : "Best: "+best+" of "+cards().length+" known");
       renderStartScreen();
     }
     function renderStartScreen(){
@@ -330,6 +397,7 @@ window.StudyEngine = (function(){
       else if(mode==="conj") renderConj(card);
       else if(mode==="conjtable") renderConjTable(card);
       else if(mode==="build") renderBuild(card);
+      else if(isBalanceMode(mode)) renderBalance(card);
       else renderWrite(card);
     }
 
@@ -476,7 +544,7 @@ window.StudyEngine = (function(){
             recordAttempt(missedCard,mode,false);
             var wrongLeft=selectedEl, wrongRight=btn;
             wrongLeft.classList.add("wrong"); wrongRight.classList.add("wrong");
-            fb.className="feedback show bad"; fb.textContent="Not quite \u2014 try again.";
+            fb.className="feedback show bad"; fb.textContent="Not quite — try again.";
             clearSelection();
             setTimeout(function(){ wrongLeft.classList.remove("wrong"); wrongRight.classList.remove("wrong"); }, 500);
           }
@@ -525,7 +593,7 @@ window.StudyEngine = (function(){
         var autoCorrect, subLine;
         if(strictMatch){
           autoCorrect = !blank && strictEqual(box.value, card.a);
-          subLine = blank ? "Nothing was typed." : (autoCorrect ? "Exact match." : "That doesn\u2019t match — check spelling and accents.");
+          subLine = blank ? "Nothing was typed." : (autoCorrect ? "Exact match." : "That doesn’t match — check spelling and accents.");
         } else {
           var typed=norm(box.value);
           var aw=norm(card.a).split(" ").filter(function(w){ return w.length>4; });
@@ -550,6 +618,105 @@ window.StudyEngine = (function(){
         }
         document.getElementById("revealArea").innerHTML=
           '<div class="model-answer"><p class="ma-tag">Answer'+badge+'</p><p>'+esc(card.a)+'</p></div>'+
+          changedNote(card)+'<div id="verdictWrap"></div>';
+        renderVerdict(autoCorrect);
+      };
+    }
+
+    // ---- Balance the equation: a number box in front of each compound ----
+    // Correct = the atoms match on both sides AND the coefficients are in lowest
+    // terms (as the worksheet expects). The reveal shows the element lists.
+    function renderBalance(card){
+      var terms=card.left.map(function(f){ return f; }).concat(card.right);
+      var nL=card.left.length;
+      var badge=card.changed?'<span class="changed-badge">corrected</span>':'';
+      var parts='';
+      terms.forEach(function(f,i){
+        if(i>0) parts+='<span class="bal-op">'+(i===nL?'→':'+')+'</span>';
+        parts+='<span class="bal-term"><input class="bal-input" id="bal'+i+'" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" autocomplete="off" aria-label="Coefficient for '+esc(f)+'">'+
+               '<span class="bal-formula">'+esc(f)+'</span></span>';
+      });
+      elStudyArea.innerHTML=
+        '<p class="prompt-eyebrow">Balance the equation — put a number in every box (use 1 if there is just one)</p>'+
+        '<div class="bal-eq" id="balEq">'+parts+'</div>'+
+        '<p class="bal-msg" id="balMsg"></p>'+
+        '<div id="atomPanel" class="hidden"></div>'+
+        '<div class="action-row"><button class="btn btn-primary" id="checkBtn">Check answer</button>'+
+          (cfg.atomCounts!==false?'<button class="btn btn-ghost" id="atomBtn" type="button">Show atom counts</button>':'')+
+        '</div>'+
+        '<div id="revealArea"></div>';
+      var inputs=terms.map(function(_,i){ return document.getElementById("bal"+i); });
+      inputs[0].focus();
+      // Optional live atom counts (the worksheet's "lists of elements"): updates as numbers are typed.
+      var atomBtn=document.getElementById("atomBtn"), atomPanel=document.getElementById("atomPanel");
+      function liveCounts(){
+        var cs=inputs.map(function(el){ var v=parseInt(el.value,10); return isNaN(v)?0:v; });
+        var L=sideCounts(card.left, cs.slice(0,nL)), R=sideCounts(card.right, cs.slice(nL));
+        var ks=Object.keys(L).concat(Object.keys(R)).filter(function(k,i,a){ return a.indexOf(k)===i; });
+        var h='<div class="bal-atoms"><span class="bal-h">Element</span><span class="bal-h">Left</span><span class="bal-h">Right</span>';
+        ks.forEach(function(k){
+          var same=(L[k]||0)===(R[k]||0) && (L[k]||0)>0;
+          h+='<span class="bal-el">'+esc(k)+'</span><span class="'+(same?"bal-ok":"")+'">'+(L[k]||0)+'</span><span class="'+(same?"bal-ok":"")+'">'+(R[k]||0)+'</span>';
+        });
+        atomPanel.innerHTML=h+'</div>';
+      }
+      if(atomBtn){
+        atomBtn.onclick=function(){
+          var showing=!atomPanel.classList.contains("hidden");
+          if(showing){ atomPanel.classList.add("hidden"); atomBtn.textContent="Show atom counts"; }
+          else { liveCounts(); atomPanel.classList.remove("hidden"); atomBtn.textContent="Hide atom counts"; }
+        };
+      }
+      inputs.forEach(function(el,i){
+        el.addEventListener("input",function(){ el.value=el.value.replace(/[^0-9]/g,""); if(!atomPanel.classList.contains("hidden")) liveCounts(); });
+        el.addEventListener("keydown",function(e){
+          if(e.key==="Enter"){ e.preventDefault(); if(i<inputs.length-1) inputs[i+1].focus(); else document.getElementById("checkBtn").click(); }
+        });
+      });
+      function atomTable(coefs){
+        var L=sideCounts(card.left, coefs.slice(0,nL)), R=sideCounts(card.right, coefs.slice(nL));
+        var els=Object.keys(L).concat(Object.keys(R)).filter(function(k,i,a){ return a.indexOf(k)===i; });
+        var h='<div class="bal-atoms"><span class="bal-h">Element</span><span class="bal-h">Left</span><span class="bal-h">Right</span>';
+        els.forEach(function(k){ h+='<span class="bal-el">'+esc(k)+'</span><span>'+(L[k]||0)+'</span><span>'+(R[k]||0)+'</span>'; });
+        return h+'</div>';
+      }
+      document.getElementById("checkBtn").onclick=function(){
+        if(answered) return;
+        var coefs=inputs.map(function(el){ var v=el.value.trim(); return /^[1-9][0-9]?$/.test(v) ? parseInt(v,10) : NaN; });
+        if(coefs.some(function(c){ return isNaN(c); })){
+          document.getElementById("balMsg").textContent="Put a whole number (1 or more) in every box first.";
+          var firstBad=coefs.findIndex(function(c){ return isNaN(c); }); inputs[firstBad].focus();
+          return;
+        }
+        answered=true; document.getElementById("balMsg").textContent="";
+        atomPanel.classList.add("hidden"); if(atomBtn) atomBtn.style.display="none";
+        inputs.forEach(function(el){ el.disabled=true; }); document.getElementById("checkBtn").disabled=true;
+        var L=sideCounts(card.left, coefs.slice(0,nL)), R=sideCounts(card.right, coefs.slice(nL));
+        var els=Object.keys(L).concat(Object.keys(R)).filter(function(k,i,a){ return a.indexOf(k)===i; });
+        var off=els.filter(function(k){ return (L[k]||0)!==(R[k]||0); });
+        var balanced=off.length===0;
+        var g=coefs.reduce(function(a,b){ return gcd(a,b); },0);
+        var autoCorrect=balanced && g===1;
+        var subLine;
+        if(autoCorrect) subLine="Balanced — the atoms match on both sides.";
+        else if(balanced) subLine="The atoms match, but the numbers can be divided by "+g+" — use the smallest whole numbers.";
+        else subLine="Not balanced yet: "+off.map(function(k){ return k+" is "+(L[k]||0)+" on the left but "+(R[k]||0)+" on the right"; }).join("; ")+".";
+        inputs.forEach(function(el,i){ el.classList.add((autoCorrect||coefs[i]===card.coef[i])?"conj-ok":"conj-bad"); });
+        function renderVerdict(isCorrect){
+          var banner='<div class="verdict '+(isCorrect?"correct":"wrong")+'">'+
+            '<p class="v-line">'+(isCorrect?"Marked correct":"Marked as missed")+'</p>'+
+            '<p class="v-sub">'+esc(subLine)+' You can change this below.</p></div>';
+          var actions='<div class="verdict-actions"><p class="lead">'+(isCorrect?"Not right after all?":"Actually got it?")+'</p>'+
+            '<div class="action-row">'+
+              (isCorrect?'<button class="btn btn-ghost" id="flipBtn">Change to missed</button>':'<button class="btn btn-ghost" id="flipBtn">Change to correct</button>')+
+              '<button class="btn btn-primary" id="acceptBtn">Accept &amp; continue &rsaquo;</button>'+
+            '</div></div>';
+          document.getElementById("verdictWrap").innerHTML=banner+actions;
+          document.getElementById("flipBtn").onclick=function(){ renderVerdict(!isCorrect); };
+          document.getElementById("acceptBtn").onclick=function(){ recordAttempt(card,mode,isCorrect); if(!isCorrect) missed.push(order[pos]); reviewed++; pos++; renderCurrent(); };
+        }
+        document.getElementById("revealArea").innerHTML=
+          '<div class="model-answer"><p class="ma-tag">Answer'+badge+'</p><p>'+esc(card.a)+'</p>'+atomTable(card.coef)+'</div>'+
           changedNote(card)+'<div id="verdictWrap"></div>';
         renderVerdict(autoCorrect);
       };
@@ -582,7 +749,7 @@ window.StudyEngine = (function(){
         if(answered)return; answered=true; box.disabled=true; document.getElementById("checkBtn").disabled=true;
         var blank=!box.value.trim();
         var isRight=!blank && strictEqual(box.value, answer);
-        var sub = blank?"Nothing was typed.":(isRight?"Exact match.":"That doesn\u2019t match — check spelling and accents.");
+        var sub = blank?"Nothing was typed.":(isRight?"Exact match.":"That doesn’t match — check spelling and accents.");
         function renderVerdict(isCorrect){
           var banner='<div class="verdict '+(isCorrect?"correct":"wrong")+'">'+
             '<p class="v-line">'+(isCorrect?"Marked correct":"Marked as missed")+'</p>'+
@@ -800,7 +967,7 @@ window.StudyEngine = (function(){
       await saveBest(score);
       await appendHistory({ t:Date.now(), section:scopeId(), sectionLabel:(USE_TRACKS?(trackLabel(trackId)+" · "+sectionLabel(groupId)):sectionLabel(sectionId)), mode:mode, total:total, score:score, missed:uniq(missed).map(function(i){ return cards()[i].q; }) });
       var best=await loadBest();
-      elStatBest.textContent=((mode==="mc"||mode==="match")?"Best: "+best+" / "+total:"Best: "+best+" of "+total+" known");
+      elStatBest.textContent=(isScored(mode)?"Best: "+best+" / "+total:"Best: "+best+" of "+total+" known");
 
       var reviewHtml, um=uniq(missed);
       if(um.length){
@@ -817,8 +984,8 @@ window.StudyEngine = (function(){
         reviewHtml='<p class="review-perfect">Perfect — you knew them all! 🎉</p>';
       }
       elStudyArea.innerHTML=
-        '<div class="summary"><p class="big">'+((mode==="mc"||mode==="match")?(score+" / "+total):"Nice work!")+'</p>'+
-        '<p>'+((mode==="mc"||mode==="match")?"correct":(score+" of "+total+" known"))+'</p>'+reviewHtml+
+        '<div class="summary"><p class="big">'+(isScored(mode)?(score+" / "+total):"Nice work!")+'</p>'+
+        '<p>'+(isScored(mode)?"correct":(score+" of "+total+" known"))+'</p>'+reviewHtml+
         '<div class="action-row" style="justify-content:center"><button class="btn btn-primary" id="restartBtn">Go again</button></div></div>';
       document.getElementById("restartBtn").onclick=startRun;
     }
@@ -831,7 +998,7 @@ window.StudyEngine = (function(){
     var practiceSelected = [];   // indices into practiceCandidates currently checked, max 5
 
     function renderMasteryDots(s){
-      if(!s || !s.attempts) return '<span class="mastery-dash">\u2014</span>';
+      if(!s || !s.attempts) return '<span class="mastery-dash">—</span>';
       var hist = s.hist;
       if(!hist || !hist.length){
         // Data saved before per-attempt history was tracked: fall back to a
@@ -848,20 +1015,21 @@ window.StudyEngine = (function(){
     }
 
     async function buildMasteryTable(){
+      if(GENERATE) return "";
       var stats=await loadWordStats();
       practiceCandidates = [];
       practiceSelected = [];
       var scopes=[];
       if(USE_TRACKS){
         TRACKS.forEach(function(t){
-          t.groups.forEach(function(g){ scopes.push({ id:t.id+":"+g.id, label:t.name+" \u00b7 "+g.name, cards:g.cards, modes:t.modes }); });
+          t.groups.forEach(function(g){ scopes.push({ id:t.id+":"+g.id, label:t.name+" · "+g.name, cards:g.cards, modes:t.modes }); });
         });
       } else {
         SECTIONS.forEach(function(s){ scopes.push({ id:s.id, label:s.name, cards:s.cards, modes:modes }); });
       }
       var html="";
       scopes.forEach(function(scope){
-        html+='<p class="rp-title">'+esc(scope.label)+' \u2014 word mastery</p>';
+        html+='<p class="rp-title">'+esc(scope.label)+' — word mastery</p>';
         html+='<div class="mastery-table" style="grid-template-columns:auto minmax(110px,1.5fr) repeat('+scope.modes.length+',1fr);">';
         html+='<div class="mastery-row mastery-head"><div class="mastery-cell"></div><div class="mastery-word"></div>'+
           scope.modes.map(function(m){ return '<div class="mastery-cell">'+esc(MODE_LABELS[m]||m)+'</div>'; }).join("")+
@@ -869,7 +1037,7 @@ window.StudyEngine = (function(){
         scope.cards.forEach(function(c){
           var idx = practiceCandidates.length;
           practiceCandidates.push({ scope:scope.id, q:c.q, card:c });
-          html+='<div class="mastery-row"><div class="mastery-cell"><input type="checkbox" class="practice-check" data-idx="'+idx+'"></div><div class="mastery-word">'+esc(c.q)+'</div>'+
+          html+='<div class="mastery-row"><div class="mastery-cell">'+(FOCUSED?'<input type="checkbox" class="practice-check" data-idx="'+idx+'">':'')+'</div><div class="mastery-word">'+esc(c.q)+'</div>'+
             scope.modes.map(function(m){
               var s=stats[statKey(scope.id,c.q,m)];
               return '<div class="mastery-cell">'+renderMasteryDots(s)+'</div>';
@@ -897,14 +1065,14 @@ window.StudyEngine = (function(){
         '<span class="mastery-dot dot-wrong"></span> missed &nbsp; '+
         '<span class="mastery-dot dot-empty"></span> not yet attempted &mdash; oldest to newest, left to right</p>'
         : "";
-      var practiceBar = masteryHtml ? (
+      var practiceBar = (masteryHtml && FOCUSED) ? (
         '<div class="practice-bar" id="practiceBar">'+
           '<span id="practiceCount">0 of 5 words selected for focused practice</span>'+
           '<button class="btn btn-primary" id="startPracticeBtn" disabled>Start practice &rsaquo;</button>'+
         '</div>'
       ) : "";
       var html=masteryLegend+masteryHtml+practiceBar+(masteryHtml?'<hr style="border:none;border-top:1px solid var(--rule);margin:18px 0;">':'')+
-        '<p class="results-intro">Every completed round is saved here. The badge shows how many times you\u2019ve missed each question across all your runs — the higher, the more worth drilling.</p>';
+        '<p class="results-intro">Every completed round is saved here. The badge shows how many times you’ve missed each question across all your runs — the higher, the more worth drilling.</p>';
       Object.keys(groups).forEach(function(key){
         var runs=groups[key].slice().sort(function(a,b){ return b.t-a.t; });
         var modeId=key.split("|@|")[1];
@@ -917,8 +1085,8 @@ window.StudyEngine = (function(){
         html+='<div>'; runs.forEach(function(r){
           var mt=(r.missed&&r.missed.length)?'<span class="m">Missed:</span> '+r.missed.map(esc).join(", "):('<span class="'+(r.partial?"":"run-perfect")+'">'+(r.partial?"No misses so far.":"Perfect run.")+'</span>');
           var metaText = r.partial
-            ? (r.attempted+" of "+r.total+" attempted (stopped early) \u2014 "+r.score+" correct")
-            : ((r.mode==="mc"||r.mode==="match")?(r.score+" / "+r.total+" correct"):(r.score+" of "+r.total+" known"));
+            ? (r.attempted+" of "+r.total+" attempted (stopped early) — "+r.score+" correct")
+            : (isScored(r.mode)?(r.score+" / "+r.total+" correct"):(r.score+" of "+r.total+" known"));
           html+='<div class="run-row"><span class="run-when">'+fmtDate(r.t)+'</span>'+
             '<span class="run-meta">'+metaText+'</span>'+
             '<div class="run-missed">'+mt+'</div></div>';
@@ -928,7 +1096,7 @@ window.StudyEngine = (function(){
       elResultsBody.innerHTML=html;
       document.getElementById("clearHistBtn").onclick=async function(){ await clearHistory(); openResults(); };
 
-      if(masteryHtml){
+      if(masteryHtml && FOCUSED){
         var practiceCountEl = document.getElementById("practiceCount");
         var startPracticeBtn = document.getElementById("startPracticeBtn");
         function refreshPracticeBar(){
@@ -1021,7 +1189,7 @@ window.StudyEngine = (function(){
         quizAnswered = false;
         var card = cards[quizOrder[quizPos]];
         elPracticeBody.innerHTML =
-          '<p class="prompt-eyebrow">Mini quiz \u2014 question '+(quizPos+1)+' of '+quizOrder.length+'</p>'+
+          '<p class="prompt-eyebrow">Mini quiz — question '+(quizPos+1)+' of '+quizOrder.length+'</p>'+
           '<p class="prompt">'+esc(card.q)+'</p>'+
           '<textarea class="write-area" id="focusQuizBox" rows="1" placeholder="Type your answer..."></textarea>'+
           accentRow("focusQuizBox")+
@@ -1034,7 +1202,7 @@ window.StudyEngine = (function(){
           box.disabled = true; document.getElementById("focusCheckBtn").disabled = true;
           var blank = !box.value.trim();
           var autoCorrect = !blank && strictEqual(box.value, card.a);
-          var subLine = blank ? "Nothing was typed." : (autoCorrect ? "Exact match." : "That doesn\u2019t match \u2014 check spelling and accents.");
+          var subLine = blank ? "Nothing was typed." : (autoCorrect ? "Exact match." : "That doesn’t match — check spelling and accents.");
           var badge = card.changed ? '<span class="changed-badge">corrected</span>' : '';
           function renderVerdict(isCorrect){
             var banner='<div class="verdict '+(isCorrect?"correct":"wrong")+'">'+
@@ -1069,7 +1237,7 @@ window.StudyEngine = (function(){
           reviewHtml = '<div class="review-block"><p class="review-title">Review these ('+um.length+'):</p><ul class="review-list">'+
             um.map(function(q){ return '<li><span class="rq">'+esc(q)+'</span></li>'; }).join("")+'</ul></div>';
         } else {
-          reviewHtml = '<p class="review-perfect">Perfect \u2014 '+total+' for '+total+'! \ud83c\udf89</p>';
+          reviewHtml = '<p class="review-perfect">Perfect — '+total+' for '+total+'! 🎉</p>';
         }
         elPracticeBody.innerHTML =
           '<div class="summary"><p class="big">'+score+' / '+total+'</p><p>correct</p>'+reviewHtml+
@@ -1088,5 +1256,5 @@ window.StudyEngine = (function(){
     renderChips(); startRun();
   }
 
-  return { mount: mount };
+  return { mount: mount, parseFormula: parseFormula, sideCounts: sideCounts };
 })();
